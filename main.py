@@ -12,6 +12,7 @@ from datetime import date
 
 import flet as ft
 import psycopg2
+from psycopg2.extras import execute_values
 
 # -----------------------------------------------------------------------------
 #  1. НАСТРОЙКИ — при необходимости измените под себя
@@ -19,11 +20,11 @@ import psycopg2
 DB_HOST = "ep-autumn-lake-ba3tm4kh.c-8.eu-central-1.aws.neon.tech"
 DB_PORT = 5432
 DB_USER = "neondb_owner"
-DB_PASSWORD = "npg_RhTYobDiHs76"     # <-- укажите свой пароль PostgreSQL
+DB_PASSWORD = "npg_RhTYobDiHs76"  # <-- укажите свой пароль PostgreSQL
 DB_NAME = "tongue_ng"
 
-XP_PER_LEVEL = 100           # сколько XP нужно на новый уровень
-MAX_QUESTIONS = 10           # сколько слов в одной тренировке
+XP_PER_LEVEL = 100  # сколько XP нужно на новый уровень
+MAX_QUESTIONS = 10  # сколько слов в одной тренировке
 
 # цвета интерфейса
 BG = "#101426"
@@ -143,61 +144,116 @@ START_WORDS = {
 
 # схема базы данных: создаётся автоматически при запуске
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    id            SERIAL PRIMARY KEY,
-    username      VARCHAR(24) NOT NULL UNIQUE,
-    password_hash TEXT        NOT NULL,
-    xp            INTEGER     NOT NULL DEFAULT 0,
-    lang          VARCHAR(8)  NOT NULL DEFAULT 'en',
-    created_at    TIMESTAMP   NOT NULL DEFAULT now()
-);
+         CREATE TABLE IF NOT EXISTS users \
+         ( \
+             id \
+             SERIAL \
+             PRIMARY \
+             KEY, \
+             username \
+             VARCHAR \
+         ( \
+             24 \
+         ) NOT NULL UNIQUE,
+             password_hash TEXT NOT NULL,
+             xp INTEGER NOT NULL DEFAULT 0,
+             lang VARCHAR \
+         ( \
+             8 \
+         ) NOT NULL DEFAULT 'en',
+             created_at TIMESTAMP NOT NULL DEFAULT now \
+         ( \
+         )
+             );
 
-CREATE TABLE IF NOT EXISTS words (
-    id            SERIAL PRIMARY KEY,
-    user_id       INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    word          VARCHAR(100) NOT NULL,
-    translation   VARCHAR(150) NOT NULL,
-    lang          VARCHAR(8)   NOT NULL DEFAULT 'en',
-    correct_count INTEGER      NOT NULL DEFAULT 0,
-    wrong_count   INTEGER      NOT NULL DEFAULT 0,
-    learned       BOOLEAN      NOT NULL DEFAULT FALSE,
-    created_at    TIMESTAMP    NOT NULL DEFAULT now()
-);
+         CREATE TABLE IF NOT EXISTS words \
+         ( \
+             id \
+             SERIAL \
+             PRIMARY \
+             KEY, \
+             user_id \
+             INTEGER \
+             NOT \
+             NULL \
+             REFERENCES \
+             users \
+         ( \
+             id \
+         ) ON DELETE CASCADE,
+             word VARCHAR \
+         ( \
+             100 \
+         ) NOT NULL,
+             translation VARCHAR \
+         ( \
+             150 \
+         ) NOT NULL,
+             lang VARCHAR \
+         ( \
+             8 \
+         ) NOT NULL DEFAULT 'en',
+             correct_count INTEGER NOT NULL DEFAULT 0,
+             wrong_count INTEGER NOT NULL DEFAULT 0,
+             learned BOOLEAN NOT NULL DEFAULT FALSE,
+             created_at TIMESTAMP NOT NULL DEFAULT now \
+         ( \
+         )
+             );
 
-CREATE TABLE IF NOT EXISTS results (
-    id         SERIAL PRIMARY KEY,
-    user_id    INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    mode       VARCHAR(30) NOT NULL,
-    total      INTEGER     NOT NULL,
-    correct    INTEGER     NOT NULL,
-    xp         INTEGER     NOT NULL,
-    created_at TIMESTAMP   NOT NULL DEFAULT now()
-);
+         CREATE TABLE IF NOT EXISTS results \
+         ( \
+             id \
+             SERIAL \
+             PRIMARY \
+             KEY, \
+             user_id \
+             INTEGER \
+             NOT \
+             NULL \
+             REFERENCES \
+             users \
+         ( \
+             id \
+         ) ON DELETE CASCADE,
+             mode VARCHAR \
+         ( \
+             30 \
+         ) NOT NULL,
+             total INTEGER NOT NULL,
+             correct INTEGER NOT NULL,
+             xp INTEGER NOT NULL,
+             created_at TIMESTAMP NOT NULL DEFAULT now \
+         ( \
+         )
+             );
 
-ALTER TABLE users ADD COLUMN IF NOT EXISTS lang VARCHAR(8) NOT NULL DEFAULT 'en';
-ALTER TABLE words ADD COLUMN IF NOT EXISTS lang VARCHAR(8) NOT NULL DEFAULT 'en';
+         ALTER TABLE users \
+             ADD COLUMN IF NOT EXISTS lang VARCHAR (8) NOT NULL DEFAULT 'en';
+         ALTER TABLE words \
+             ADD COLUMN IF NOT EXISTS lang VARCHAR (8) NOT NULL DEFAULT 'en';
 
 -- старое ограничение «одно слово на пользователя» заменяем на «одно слово на язык»
-ALTER TABLE words DROP CONSTRAINT IF EXISTS words_user_id_word_key;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_words_user_lang_word
-    ON words(user_id, lang, lower(word));
+         ALTER TABLE words DROP CONSTRAINT IF EXISTS words_user_id_word_key;
+         CREATE UNIQUE INDEX IF NOT EXISTS uq_words_user_lang_word
+             ON words(user_id, lang, lower (word));
 
-CREATE INDEX IF NOT EXISTS idx_words_user   ON words(user_id);
-CREATE INDEX IF NOT EXISTS idx_words_lang   ON words(user_id, lang);
-CREATE INDEX IF NOT EXISTS idx_results_user ON results(user_id);
-"""
+         CREATE INDEX IF NOT EXISTS idx_words_user ON words(user_id);
+         CREATE INDEX IF NOT EXISTS idx_words_lang ON words(user_id, lang);
+         CREATE INDEX IF NOT EXISTS idx_results_user ON results(user_id); \
+         """
 
 # состояние приложения (окно одно — пользователь один)
 STATE = {
-    "user": None,        # {"id", "username", "xp", "lang"}
-    "search": "",        # строка поиска в словаре
-    "mode": "",          # текущий режим тренировки
-    "questions": [],     # вопросы тренировки
-    "index": 0,          # номер текущего вопроса
-    "correct": 0,        # верных ответов в тренировке
-    "feedback": None,    # результат последнего ответа
-    "result": None,      # итог завершённой тренировки
-    "flipped": False,    # переворот карточки
+    "user": None,  # {"id", "username", "xp", "lang"}
+    "search": "",  # строка поиска в словаре
+    "mode": "",  # текущий режим тренировки
+    "questions": [],  # вопросы тренировки
+    "index": 0,  # номер текущего вопроса
+    "correct": 0,  # верных ответов в тренировке
+    "feedback": None,  # результат последнего ответа
+    "result": None,  # итог завершённой тренировки
+    "flipped": False,  # переворот карточки
 }
 
 
@@ -246,24 +302,7 @@ def execute_query(sql, params=(), fetch=False):
 
 def setup_database():
     """Создаёт базу данных (если её нет) и все таблицы."""
-    conn = psycopg2.connect(
-        host=DB_HOST,
-        port=DB_PORT,
-        user=DB_USER,
-        password=DB_PASSWORD,
-        dbname="postgres",
-        connect_timeout=5,
-    )
-    conn.autocommit = True
-    try:
-        cur = conn.cursor()
-        cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (DB_NAME,))
-        if cur.fetchone() is None:
-            cur.execute(f'CREATE DATABASE "{DB_NAME}"')
-        cur.close()
-    finally:
-        conn.close()
-    execute_query(SCHEMA)      # создаём таблицы и индексы
+    execute_query(SCHEMA)  # создаём таблицы и индексы
 
 
 # =============================================================================
@@ -312,13 +351,22 @@ def mask_word(word):
 # =============================================================================
 def add_start_words(user_id):
     """Добавляет стартовые слова по всем языкам (пропускает уже существующие)."""
-    for lang, pairs in START_WORDS.items():
-        for word, translation in pairs:
-            execute_query(
-                "INSERT INTO words (user_id, word, translation, lang) "
-                "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (user_id, word, translation, lang),
+    rows = [
+        (user_id, word, translation, lang)
+        for lang, pairs in START_WORDS.items()
+        for word, translation in pairs
+    ]
+    conn = connect_to_db()
+    try:
+        with conn.cursor() as cur:
+            execute_values(
+                cur,
+                "INSERT INTO words (user_id, word, translation, lang) VALUES %s ON CONFLICT DO NOTHING",
+                rows,
             )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def register_user(username, password):
@@ -366,7 +414,6 @@ def guest_user():
         fetch=True,
     )
     if rows:
-        add_start_words(rows[0]["id"])
         return rows[0]
 
     rows = execute_query(
@@ -411,10 +458,10 @@ def add_word(user_id, word, translation, lang="en"):
     if not word or not translation:
         raise ValueError("Заполните слово и перевод")
     if execute_query(
-        "SELECT id FROM words WHERE user_id = %s AND lang = %s "
-        "AND lower(word) = lower(%s)",
-        (user_id, lang, word),
-        fetch=True,
+            "SELECT id FROM words WHERE user_id = %s AND lang = %s "
+            "AND lower(word) = lower(%s)",
+            (user_id, lang, word),
+            fetch=True,
     ):
         raise ValueError("Такое слово уже есть в словаре")
     execute_query(
@@ -572,9 +619,9 @@ def card(content, bgcolor=CARD, padding=14, on_click=None):
 def snack(page, text, error=False):
     """Всплывающее сообщение внизу экрана."""
     page.show_dialog(ft.SnackBar(ft.Text(text, color=ft.Colors.WHITE),
-                          bgcolor=RED if error else GREEN))
-    
-    
+                                 bgcolor=RED if error else GREEN))
+
+
 def field_border():
     """Единый стиль рамки для TextField по стандарту Flet 1.x."""
     return {
@@ -591,6 +638,7 @@ def field_border():
 
 def language_selector(page):
     """Выпадающий список языков: выбор сохраняется в базе."""
+
     def change(e):
         STATE["search"] = ""
         set_language(STATE["user"]["id"], e.control.value)
@@ -623,6 +671,7 @@ def language_selector(page):
         },
         dense=True,
     )
+
 
 # =============================================================================
 #  8. ЭКРАН ВХОДА И РЕГИСТРАЦИИ
@@ -669,8 +718,8 @@ def show_auth(page):
             expand=True,
             padding=24,
             gradient=ft.LinearGradient(
-                begin=ft.Alignment(-1, -1),      # левый верхний угол
-                end=ft.Alignment(1, 1),          # правый нижний угол
+                begin=ft.Alignment(-1, -1),  # левый верхний угол
+                end=ft.Alignment(1, 1),  # правый нижний угол
                 colors=["#101426", "#1B1F44"],
             ),
             content=ft.Column(
@@ -766,7 +815,7 @@ def go_to(page, tab):
                                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                                 ),
                                 expand=True,
-                                alignment=ft.Alignment(0, 0),    # по центру
+                                alignment=ft.Alignment(0, 0),  # по центру
                                 padding=ft.Padding.symmetric(vertical=8),
                                 border_radius=12,
                                 bgcolor=ft.Colors.with_opacity(0.12, ACCENT) if tab == key else None,
@@ -876,8 +925,8 @@ def view_home(page):
             ),
             word_block,
             ft.Button("Начать тренировку", height=48,
-                              on_click=lambda e: go_to(page, "training"),
-                              style=ft.ButtonStyle(bgcolor=ACCENT, color=ft.Colors.WHITE)),
+                      on_click=lambda e: go_to(page, "training"),
+                      style=ft.ButtonStyle(bgcolor=ACCENT, color=ft.Colors.WHITE)),
             ft.OutlinedButton("Добавить слово", height=44,
                               on_click=lambda e: open_word_dialog(page),
                               style=ft.ButtonStyle(color=ACCENT)),
@@ -1011,7 +1060,7 @@ def open_word_dialog(page):
         actions=[
             ft.TextButton("Отмена", on_click=lambda e: page.pop_dialog()),
             ft.Button("Сохранить", on_click=save,
-                              style=ft.ButtonStyle(bgcolor=ACCENT, color=ft.Colors.WHITE)),
+                      style=ft.ButtonStyle(bgcolor=ACCENT, color=ft.Colors.WHITE)),
         ],
     )
     page.show_dialog(dialog)
@@ -1279,7 +1328,7 @@ def show_result(page):
                 padding=20,
             ),
             ft.Button("Ещё раз", on_click=again, height=46,
-                              style=ft.ButtonStyle(bgcolor=ACCENT, color=ft.Colors.WHITE)),
+                      style=ft.ButtonStyle(bgcolor=ACCENT, color=ft.Colors.WHITE)),
             ft.OutlinedButton("На главную", on_click=home, height=44,
                               style=ft.ButtonStyle(color=ACCENT)),
         ],
@@ -1311,24 +1360,24 @@ def view_stats(page):
         )
 
     history = [
-        card(
-            ft.Row(
-                [
-                    ft.Column(
-                        [t(row["mode"], 13, TEXT, ft.FontWeight.W_600),
-                         t(row["created_at"].strftime("%d.%m.%Y %H:%M"), 9, MUTED)],
-                        spacing=2, tight=True, expand=True,
-                    ),
-                    t(f"{row['correct']}/{row['total']}", 12, TEXT),
-                    t(f"+{row['xp']} XP", 11, AMBER),
-                ],
-                spacing=8,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            ),
-            padding=10,
-        )
-        for row in results
-    ] or [t("Тренировок ещё не было", 12, MUTED)]
+                  card(
+                      ft.Row(
+                          [
+                              ft.Column(
+                                  [t(row["mode"], 13, TEXT, ft.FontWeight.W_600),
+                                   t(row["created_at"].strftime("%d.%m.%Y %H:%M"), 9, MUTED)],
+                                  spacing=2, tight=True, expand=True,
+                              ),
+                              t(f"{row['correct']}/{row['total']}", 12, TEXT),
+                              t(f"+{row['xp']} XP", 11, AMBER),
+                          ],
+                          spacing=8,
+                          vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                      ),
+                      padding=10,
+                  )
+                  for row in results
+              ] or [t("Тренировок ещё не было", 12, MUTED)]
 
     return ft.Column(
         [
@@ -1467,7 +1516,7 @@ def main(page):
 
     try:
         setup_database()
-        STATE["user"] = guest_user()      # работаем без регистрации
+        STATE["user"] = guest_user()  # работаем без регистрации
     except Exception as exc:
         page.add(
             ft.Container(
